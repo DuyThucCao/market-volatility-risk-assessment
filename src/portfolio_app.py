@@ -60,7 +60,7 @@ st.markdown("""
 
 st.markdown('<div class="main-header">📈 Quantitative Risk & Macro Analysis Dashboard</div>',
             unsafe_allow_html=True)
-st.markdown("ARIMA/GARCH volatility modeling · Dynamic 95% VaR · Kupiec backtesting · FOMC/CPI event mapping")
+st.markdown("Student-t GARCH(1,1) volatility modeling · Dynamic 95% VaR · Kupiec backtesting · FOMC/CPI/GDP event mapping")
 st.markdown("---")
 
 
@@ -325,6 +325,7 @@ if data_loaded:
 
                     lr_stat, p_val = kupiec_test(n_obs, n_viol, var_confidence)
                     st.metric("LR Statistic", f"{lr_stat:.4f}")
+                    st.caption("Note: This interactive dashboard computes in-sample conditional volatility over the selected window. Run `python src/market_risk.py` for the strict one-day-ahead rolling out-of-sample VaR backtest (27 breaches in 501 days, 5.4%, Kupiec p = 0.69).")
                     if p_val >= 0.05:
                         st.success(f"p = {p_val:.4f}: no significant evidence against the expected breach rate (in sample).")
                     else:
