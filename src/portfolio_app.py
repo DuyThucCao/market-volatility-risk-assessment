@@ -11,23 +11,28 @@ on demand; computes dynamic VaR with Kupiec backtesting.
 Usage
 -----
     pip install streamlit yfinance statsmodels arch scipy pandas matplotlib seaborn
-    streamlit run portfolio_app.py
+    streamlit run src/portfolio_app.py
 
-The app expects these files relative to its working directory:
-    Dataset/bea_bls_2022_2024.csv
-    Dataset/fomc_2022_2024_rates.csv
+Macro events come from two files in data/:
+    fomc_meetings_2022_2024.csv
+    cpi_gdp_release_dates_2022_2024.csv
 """
 
-import io
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import streamlit as st
 import yfinance as yf
-from scipy.stats import kurtosis, skew, shapiro, jarque_bera, t, chi2
+from scipy.stats import kurtosis, skew, shapiro, jarque_bera, chi2
 from statsmodels.tsa.arima.model import ARIMA
 from arch import arch_model
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from market_risk import event_calendar, student_t_quantile
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -63,39 +68,12 @@ st.markdown("---")
 # HELPERS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _lower_cols(df):
-    df = df.copy()
-    df.columns = [c.strip().lower() for c in df.columns]
-    return df
-
-
-def _pick_first(df, candidates):
-    for c in candidates:
-        if c in df.columns:
-            return c
-    return None
-
-
-def _to_date_series(df, colname):
-    return pd.to_datetime(df[colname], errors="coerce").dt.tz_localize(None).dt.normalize()
-
-
-def map_to_next_trading_day(dates_like, trading_index):
-    """Shift non-trading dates forward to the next available trading day."""
-    if dates_like is None or len(dates_like) == 0:
-        return pd.Index([])
-    dates  = pd.to_datetime(pd.Series(dates_like)).dropna().unique()
-    ti     = pd.DatetimeIndex(trading_index)
-    mapped = [ti[pos] for d in dates if (pos := ti.searchsorted(d)) < len(ti)]
-    return pd.DatetimeIndex(pd.unique(mapped))
-
-
 def kupiec_test(total, violated, confidence):
     """
     Kupiec (1995) Proportion of Failures test.
 
     H₀: Observed breach rate = (1 - confidence).
-    Returns (LR statistic, p-value).  p > 0.05 → model is valid.
+    Returns (LR statistic, p-value).  p > 0.05 means no evidence against the model.
     """
     p_target = 1 - confidence
     p_actual = violated / total if total > 0 else 0
@@ -124,110 +102,6 @@ def fetch_market_data(tickers, start, end):
     return prices.dropna(how="any")
 
 
-@st.cache_data(show_spinner="Loading macro events …")
-def load_macro_events():
-    """
-    Load FOMC and BEA/BLS event dates from the Dataset/ CSVs.
-    Falls back to embedded sample data if the files are not found.
-    """
-    try:
-        bea_bls = _lower_cols(pd.read_csv("Dataset/bea_bls_2022_2024.csv"))
-        fomc    = _lower_cols(pd.read_csv("Dataset/fomc_2022_2024_rates.csv"))
-        return bea_bls, fomc, "csv"
-    except FileNotFoundError:
-        # Embedded fallback — covers the 2022-2024 FOMC cycle
-        fomc_csv = """date,rate_change
-2022-01-26,0
-2022-03-16,25
-2022-05-04,50
-2022-06-15,75
-2022-07-27,75
-2022-09-21,75
-2022-11-02,75
-2022-12-14,50
-2023-02-01,25
-2023-03-22,25
-2023-05-03,25
-2023-06-14,0
-2023-07-26,25
-2023-09-20,0
-2023-11-01,0
-2023-12-13,0
-2024-01-31,0
-2024-03-20,0
-2024-09-18,-50
-2024-11-07,-25
-2024-12-18,-25"""
-        bea_bls_csv = """date,indicator,value,source
-2022-01-12,CPI All Items,7.00%,BLS
-2022-02-10,CPI All Items,7.50%,BLS
-2022-03-10,CPI All Items,7.90%,BLS
-2022-04-12,CPI All Items,8.50%,BLS
-2022-05-11,CPI All Items,8.30%,BLS
-2022-06-10,CPI All Items,8.60%,BLS
-2022-07-13,CPI All Items,9.10%,BLS
-2022-08-10,CPI All Items,8.50%,BLS
-2022-09-13,CPI All Items,8.30%,BLS
-2022-10-13,CPI All Items,8.20%,BLS
-2022-11-10,CPI All Items,7.70%,BLS
-2022-12-13,CPI All Items,7.10%,BLS
-2023-01-12,CPI All Items,6.50%,BLS
-2023-02-14,CPI All Items,6.40%,BLS
-2023-03-14,CPI All Items,6.00%,BLS
-2023-04-12,CPI All Items,5.00%,BLS
-2023-05-10,CPI All Items,4.90%,BLS
-2023-06-13,CPI All Items,4.00%,BLS
-2023-07-12,CPI All Items,3.20%,BLS
-2023-08-10,CPI All Items,3.20%,BLS
-2023-09-13,CPI All Items,3.70%,BLS
-2023-10-12,CPI All Items,3.70%,BLS
-2023-11-14,CPI All Items,3.20%,BLS
-2023-12-12,CPI All Items,3.40%,BLS
-2024-01-11,CPI All Items,3.40%,BLS
-2024-02-13,CPI All Items,3.10%,BLS
-2024-03-12,CPI All Items,3.20%,BLS"""
-        return (pd.read_csv(io.StringIO(bea_bls_csv)),
-                pd.read_csv(io.StringIO(fomc_csv)),
-                "fallback")
-
-
-@st.cache_data(show_spinner="Building event calendar …")
-def process_events(_prices_index, bea_bls_df, fomc_df):
-    """Map macro events to trading days and build a binary event flag table."""
-    calendar      = pd.DataFrame(index=_prices_index)
-    calendar["Date"] = calendar.index.normalize()
-    trading_index = calendar.index
-
-    bea_bls = _lower_cols(bea_bls_df.copy())
-    date_col = _pick_first(bea_bls, ["date", "year", "release_date"])
-    if date_col:
-        bea_bls["Date"] = _to_date_series(bea_bls, date_col)
-    event_col = _pick_first(bea_bls, ["event", "indicator", "description", "note", "title"])
-    if event_col is None:
-        bea_bls["_event"] = ""
-        event_col = "_event"
-
-    bls_mask     = bea_bls[event_col].str.contains(r"\bCPI\b|consumer price", case=False, na=False)
-    bea_mask     = bea_bls[event_col].str.contains(r"\bPCE\b|personal consumption|GDP", case=False, na=False)
-    bls_dates_td = map_to_next_trading_day(bea_bls.loc[bls_mask, "Date"].dropna().unique(), trading_index)
-    bea_dates_td = map_to_next_trading_day(bea_bls.loc[bea_mask, "Date"].dropna().unique(), trading_index)
-
-    fomc = _lower_cols(fomc_df.copy())
-    date_col_f = _pick_first(fomc, ["date", "meeting_date"])
-    if date_col_f:
-        fomc["Date"] = _to_date_series(fomc, date_col_f)
-    rate_col = _pick_first(fomc, ["rate_change", "delta_bps", "change_bps", "rate_delta"])
-    fomc_raw = (fomc.loc[pd.to_numeric(fomc[rate_col], errors="coerce").fillna(0) != 0, "Date"].dropna().unique()
-                if rate_col else fomc["Date"].dropna().unique())
-    fomc_dates_td = map_to_next_trading_day(fomc_raw, trading_index)
-
-    calendar["FOMC"]      = calendar.index.isin(fomc_dates_td).astype(int)
-    calendar["BLS"]       = calendar.index.isin(bls_dates_td).astype(int)
-    calendar["BEA"]       = calendar.index.isin(bea_dates_td).astype(int)
-    calendar["Any_Event"] = calendar[["FOMC", "BLS", "BEA"]].max(axis=1)
-    return calendar[["FOMC", "BLS", "BEA", "Any_Event"]]
-
-
 @st.cache_data
 def calculate_returns(prices):
     log_prices  = np.log(prices)
@@ -239,7 +113,7 @@ def calculate_returns(prices):
 # SIDEBAR
 # ─────────────────────────────────────────────────────────────────────────────
 
-DEFAULT_TICKERS = ["SPY", "XLK", "XLF", "XLV", "^GSPC", "^VIX", "^IXIC", "^RUA"]
+DEFAULT_TICKERS = ["SPY", "XLK", "XLF", "XLV", "^GSPC", "^DJI", "^IXIC", "^RUA", "^VIX"]
 
 st.sidebar.header("⚙️ Configuration")
 tickers       = st.sidebar.multiselect("Assets & Benchmarks", DEFAULT_TICKERS, default=DEFAULT_TICKERS)
@@ -266,10 +140,7 @@ try:
             if prices is None or prices.empty:
                 st.error("No market data returned. Check tickers or internet connection.")
             else:
-                bea_bls_df, fomc_df, source = load_macro_events()
-                if source == "fallback":
-                    st.info("ℹ️  Dataset/ CSVs not found — using embedded macro event data.")
-                event_flags               = process_events(prices.index, bea_bls_df, fomc_df)
+                event_flags               = event_calendar(prices.index)
                 log_prices, log_returns   = calculate_returns(prices)
                 Xy                        = log_returns.join(event_flags.loc[log_returns.index])
                 data_loaded               = True
@@ -299,13 +170,13 @@ if data_loaded:
             st.dataframe(prices.tail(10))
         with col2:
             st.subheader("Event Flags (days with macro releases)")
-            event_days = event_flags[event_flags["Any_Event"] == 1]
+            event_days = event_flags[event_flags["Any"]]
             st.dataframe(event_days.head(15))
         st.write(f"**{len(prices)} trading days**  |  "
                  f"**{len(event_days)} days with macro events**  "
-                 f"({event_flags['FOMC'].sum()} FOMC · "
-                 f"{event_flags['BLS'].sum()} BLS/CPI · "
-                 f"{event_flags['BEA'].sum()} BEA)")
+                 f"({event_flags['FOMC'].sum()} FOMC rate changes · "
+                 f"{event_flags['CPI'].sum()} CPI · "
+                 f"{event_flags['GDP'].sum()} GDP)")
 
     # ── TAB 2: Statistical Analysis ─────────────────────────────────────────
     with tab2:
@@ -413,7 +284,7 @@ if data_loaded:
                     nu_p        = garch_res.params["nu"]
                     fitted_mu   = garch_res.params["mu"] / 100
                     fitted_std  = garch_res.conditional_volatility / 100
-                    t_q         = t.ppf(1 - var_confidence, df=nu_p)
+                    t_q         = student_t_quantile(1 - var_confidence, nu_p)
                     var_series  = fitted_mu + fitted_std * t_q
 
                     port_df     = pd.DataFrame({
@@ -455,9 +326,9 @@ if data_loaded:
                     lr_stat, p_val = kupiec_test(n_obs, n_viol, var_confidence)
                     st.metric("LR Statistic", f"{lr_stat:.4f}")
                     if p_val >= 0.05:
-                        st.success(f"✅ Test Passed  (p = {p_val:.4f})  — VaR model is statistically valid.")
+                        st.success(f"p = {p_val:.4f}: no significant evidence against the expected breach rate (in sample).")
                     else:
-                        st.error(f"❌ Test Failed  (p = {p_val:.4f})  — VaR model is mis-specified.")
+                        st.error(f"p = {p_val:.4f}: the breach rate differs from the expected rate.")
 
                     with st.expander("ℹ️ About the Kupiec Test"):
                         st.markdown("""
@@ -468,8 +339,10 @@ with the model's target confidence level.
 
 - **H₀:** Observed breach rate = (1 − confidence)
 - **Test statistic:** Likelihood ratio, χ²(1) distributed
-- **p > 0.05** → Fail to reject H₀ → Model is valid ✅
-- **p < 0.05** → Reject H₀ → Model over- or under-estimates risk ❌
+- **p > 0.05**: no significant evidence against the model. This is not proof that it is right.
+- **p < 0.05**: the model over- or under-estimates risk.
+
+This tab tests the model in sample. The out-of-sample test is in `src/market_risk.py`.
                         """)
 
                 except Exception as e:

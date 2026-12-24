@@ -1,0 +1,66 @@
+{
+  "sample": {
+    "first_day": "2022-01-03",
+    "last_day": "2024-12-30",
+    "return_days": 751,
+    "assets": 9,
+    "portfolio": [
+      "SPY",
+      "XLK",
+      "XLF",
+      "XLV"
+    ]
+  },
+  "garch_portfolio": {
+    "mu": 0.07693984562985891,
+    "omega": 0.009312139602093686,
+    "alpha[1]": 0.06629133267327665,
+    "beta[1]": 0.9255810295349843,
+    "nu": 12.08913955621281
+  },
+  "var_95_usd_on_1m": {
+    "median": 13920.432224619039,
+    "min": 7255.493844274875,
+    "max": 31044.032066516498
+  },
+  "kupiec_in_sample": {
+    "breaches": 49,
+    "days": 751,
+    "breach_rate": 0.06524633821571238,
+    "lr": 3.367147645761875,
+    "p_value": 0.06650881255321507
+  },
+  "kupiec_out_of_sample": {
+    "breaches": 27,
+    "days": 501,
+    "breach_rate": 0.05389221556886228,
+    "lr": 0.15600429544515038,
+    "p_value": 0.6928622305848371
+  },
+  "event_days": {
+    "FOMC": {
+      "days": 14,
+      "mean_abs_return_pct": 1.4708314627320078,
+      "other_days_mean_abs_return_pct": 0.7572287159609622,
+      "welch_p": 0.012500750393264079
+    },
+    "CPI": {
+      "days": 36,
+      "mean_abs_return_pct": 1.0762551134043585,
+      "other_days_mean_abs_return_pct": 0.7572287159609622,
+      "welch_p": 0.1156371652387437
+    },
+    "GDP": {
+      "days": 36,
+      "mean_abs_return_pct": 0.7690451159421646,
+      "other_days_mean_abs_return_pct": 0.7572287159609622,
+      "welch_p": 0.9177864960738937
+    },
+    "Any": {
+      "days": 86,
+      "mean_abs_return_pct": 1.011888938775848,
+      "other_days_mean_abs_return_pct": 0.7572287159609622,
+      "welch_p": 0.020382969596915455
+    }
+  }
+}

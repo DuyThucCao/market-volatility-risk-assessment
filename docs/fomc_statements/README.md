@@ -8,4 +8,4 @@
 | Jan–Dec 2023 | 8 meetings | Further hikes to 5.25–5.50% (+100 bps), then hold |
 | Jan–Dec 2024 | 8 meetings | Hold through July; cuts begin Sep 2024 (−100 bps) |
 
-These documents are used to construct the FOMC event calendar in the analysis. Each release date is mapped to the nearest subsequent trading day and flagged as an event in the macro calendar. The primary source language (e.g., the shift from *"ongoing increases appropriate"* in 2022 to *"holding steady allows assessment"* in June 2023 to *"gained greater confidence"* in September 2024) is documented in the main README's FOMC Rate Decision Chronology table.
+These statements are the source for `data/fomc_meetings_2022_2024.csv`. The 14 meetings that changed the rate are mapped to trading days in the analysis.
