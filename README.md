@@ -11,7 +11,7 @@ with the Kupiec proportion-of-failures test.
 
 | Question | Answer |
 |---|---|
-| Does the VaR model hold out of sample? | 27 breaches in 501 days (5.4% against an expected 5%). Kupiec p = 0.69, so no significant evidence against the model |
+| Is the out-of-sample breach frequency consistent with 5%? | 27 breaches in 501 days (5.4% against an expected 5%). Kupiec p = 0.69, so the null of 5% unconditional breach frequency is not rejected; this is not a complete validation of the risk model |
 | And in sample? | 49 breaches in 751 days (6.5%). Kupiec p = 0.067, which is borderline |
 | How large is the daily 95% VaR on $1 million? | Median about $13,900, ranging from about $7,300 in calm markets to $31,000 in November 2022 |
 | Do markets move more on Fed days? | Yes in this sample. The average absolute move was 1.47% on the 14 days with a rate change and 0.76% on days with no event (Welch p = 0.013) |
